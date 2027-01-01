@@ -60,8 +60,8 @@ dialog::backdrop{background:#17101ccc}
 .top h2{font-size:19px}.top>:first-child{justify-self:start}.top>:last-child{justify-self:end}
 .body{padding:16px 16px 48px;display:grid;gap:22px}
 .body h3{font-size:19px;margin-bottom:8px}
-#shots{display:flex;gap:4px;overflow-x:auto;scroll-snap-type:x mandatory;background:var(--soft)}
-#shots img{flex:0 0 100%;width:100%;height:min(60vh,640px);object-fit:contain;scroll-snap-align:center}
+.shots{display:flex;gap:4px;overflow-x:auto;scroll-snap-type:x mandatory;background:var(--soft)}
+.shots img{flex:0 0 100%;width:100%;height:min(60vh,640px);object-fit:contain;scroll-snap-align:center}
 #dname{font-size:28px;overflow-wrap:anywhere}#dmemo{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 dl{margin:0;display:grid;grid-template-columns:6em minmax(0,1fr);border-top:1px solid var(--line)}
 dt,dd{margin:0;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}dt{color:var(--sub)}
@@ -70,12 +70,14 @@ dt,dd{margin:0;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:a
 .wear p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .with{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
 .with button{width:78px;background:none;padding:0;text-align:start;font-size:13px;line-height:1.35;overflow-wrap:anywhere;border-radius:6px}.with .ph{margin-bottom:4px}
+.wph{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.wph button{width:104px;padding:0;background:none;border-radius:6px}
+#pv{background:#17101c;color:#fff}#pv .top{background:#17101c;border-color:#4a3a55}#pv .top button{background:#4b2a63}#pv .shots{background:none}#pv .shots img{height:calc(100dvh - 120px);max-height:none}
 .acts{display:grid;gap:10px}
-#pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
 .pic{position:relative}.pic .ph{padding:0;width:100%}.pic span{position:absolute;left:4px;bottom:4px;background:var(--yama);color:#2a1735;font-size:13px;padding:0 8px;border-radius:4px;pointer-events:none}
 .pic .x{position:absolute;right:0;top:0;width:44px;padding:0;background:#2a1735cc;color:#fff;border-radius:0 6px 0 8px}
-#pick{display:grid;place-items:center;aspect-ratio:3/4;border:2px dashed var(--line);border-radius:6px;text-align:center;cursor:pointer;font-size:14px;line-height:1.4}
-#pick:focus-within{outline:3px solid var(--yama)}#file{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
+.pick{display:grid;place-items:center;aspect-ratio:3/4;border:2px dashed var(--line);border-radius:6px;text-align:center;cursor:pointer;font-size:14px;line-height:1.4}
+.pick:focus-within{outline:3px solid var(--yama)}.file{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
 .trow{margin-block:10px}
 #sizes{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px}#sizes small{display:block;color:var(--sub);font-size:13px;min-height:1.6em}
 .unit{display:flex;gap:8px;margin-bottom:12px}
@@ -119,7 +121,7 @@ a.btn{display:grid;place-items:center;min-height:44px;border-radius:8px;backgrou
 <button id="add" class="main" hidden>＋ 登録する</button>
 
 <dialog id="view" aria-labelledby="dname"><div class="top"><button id="vclose">閉じる</button><button id="vback" hidden>← 前の品</button><span id="vsp"></span><button id="edit" class="main">編集</button></div>
-<div id="shots" tabindex="0" aria-label="写真"></div>
+<div id="shots" class="shots" tabindex="0" aria-label="写真"></div>
 <div class="body"><div><p class="note" id="snum"></p><h2 id="dname"></h2><p class="note" id="dkind"></p></div>
 <div class="tags" id="dtags"></div><p id="dmemo"></p><dl id="dinfo"></dl>
 <div><h3>着た日</h3><p class="note" id="dwn"></p><div id="dwears"></div><button id="wadd2" class="main" style="width:100%">着た日を記録する</button></div>
@@ -127,7 +129,7 @@ a.btn{display:grid;place-items:center;min-height:44px;border-radius:8px;backgrou
 
 <dialog id="form" aria-labelledby="ftitle"><form id="f" novalidate><div class="top"><button type="button" id="cancel">やめる</button><h2 id="ftitle"></h2><button id="save" class="main">保存</button></div>
 <div class="body"><p class="note bad" id="ferr" role="alert"></p>
-<div><span class="lab">写真</span><div id="pics"></div><p class="note" style="margin-top:8px">写真をタップすると表紙になります。全体・柄・証紙など、何枚でも登録できます。</p></div>
+<div><span class="lab">写真</span><div id="pics" class="pics"></div><p class="note" style="margin-top:8px">写真をタップすると表紙になります。全体・柄・証紙など、何枚でも登録できます。</p></div>
 <div class="f"><label for="kind">種類（必須）</label><select id="kind"></select></div>
 <div class="f"><label for="name">名前（任意）</label><input id="name" maxlength="100" placeholder="例：藤色の小紋" autocomplete="off"><p class="note" style="margin-top:6px">空欄でも登録でき、いつでも変えられます。区別のための番号（No.0001など）は自動で付きます。</p></div>
 <div><span class="lab">季節</span><div class="tags" id="seasons"></div></div>
@@ -139,13 +141,16 @@ a.btn{display:grid;place-items:center;min-height:44px;border-radius:8px;backgrou
 
 <dialog id="wears" aria-labelledby="wtitle"><div class="top"><button id="wclose">閉じる</button><h2 id="wtitle">着た日の記録</h2><button id="wadd" class="main">＋ 記録</button></div><div class="body"><input id="wq" type="search" placeholder="行き先・品物・日付で探す" aria-label="着た日の記録を探す"><p class="note" id="wnone" role="status"></p><div id="wlist"></div></div></dialog>
 
-<dialog id="wform" aria-labelledby="wftitle"><form id="wf" novalidate><div class="top"><button type="button" id="wcancel">やめる</button><h2 id="wftitle"></h2><button class="main">保存</button></div>
+<dialog id="wform" aria-labelledby="wftitle"><form id="wf" novalidate><div class="top"><button type="button" id="wcancel">やめる</button><h2 id="wftitle"></h2><button id="wsave" class="main">保存</button></div>
 <div class="body"><p class="note bad" id="wferr" role="alert"></p>
+<div><span class="lab">写真</span><div id="wpics" class="pics"></div><p class="note" style="margin-top:8px">着姿や帯結びなど、何枚でも登録できます。</p></div>
 <div class="f"><label for="wdate">着た日</label><input id="wdate" type="date"></div>
 <div class="f"><label for="wplace">行き先・場面</label><input id="wplace" maxlength="100" placeholder="例：初釜" autocomplete="off"></div>
 <div class="f"><label for="pq">使ったもの（<span id="pn">0</span>点）</label><p class="note" style="margin-bottom:8px">着物・帯・小物をまとめて選べます。</p><input id="pq" type="search" placeholder="名前・番号・種類で探す"><div id="pgrid"></div></div>
 <div class="f"><label for="wnote">ひとこと</label><textarea id="wnote" rows="3" maxlength="5000" placeholder="着心地、天気、ほめられたことなど"></textarea></div>
 <button type="button" id="wdel" class="bad">この記録を削除する</button></div></form></dialog>
+
+<dialog id="pv" aria-labelledby="pvt"><div class="top"><button id="pvc">閉じる</button><h2 id="pvt"></h2><span></span></div><div id="pvs" class="shots" tabindex="0" aria-label="着た日の写真"></div></dialog>
 
 <dialog id="cfg" aria-labelledby="ctitle"><div class="top"><button id="cclose">閉じる</button><h2 id="ctitle">保存と同期</h2><span></span></div>
 <div class="body"><div><h3>Googleに保存</h3><p class="note">記録はスプレッドシート、写真はドライブに自動で保存します。圏外で登録したものは、つながったときに送ります。</p></div>

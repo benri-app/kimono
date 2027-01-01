@@ -35,7 +35,7 @@ function cleanItem(v){
   for(const [k] of SIZES[CATS[cat].size]||[]){const n=+v.size?.[k];if(n>0&&n<10000)size[k]=n}
   return{id:String(v.id),no:Number.isInteger(+v.no)&&+v.no>0&&+v.no<1e6?+v.no:0,name:String(v.name??'').trim().slice(0,100),cat,kind:String(v.kind||'その他'),seasons:strs(v.seasons),tags:strs(v.tags),size,shop:String(v.shop||'').slice(0,100),bought:isDate(v.bought),price:v.price!=null&&v.price!==''&&+v.price>=0?+v.price:null,memo:String(v.memo||'').slice(0,20000),photos:strs(v.photos),gone:!!v.gone,createdAt:+v.createdAt||0,updatedAt:+v.updatedAt||0};
 }
-const cleanWear=v=>({id:String(v.id),date:isDate(v.date),place:String(v.place||'').slice(0,100),note:String(v.note||'').slice(0,5000),items:strs(v.items),createdAt:+v.createdAt||0,updatedAt:+v.updatedAt||0});
+const cleanWear=v=>({id:String(v.id),date:isDate(v.date),place:String(v.place||'').slice(0,100),note:String(v.note||'').slice(0,5000),items:strs(v.items),photos:strs(v.photos),createdAt:+v.createdAt||0,updatedAt:+v.updatedAt||0});
 
 let items=[],wears=[],dels=new Map,wornBy=new Map,loaded=false;
 const get=id=>items.find(x=>x.id===id);
@@ -67,9 +67,9 @@ const urls=new Map;let fulls=[];
 const freeFull=()=>{fulls.forEach(u=>URL.revokeObjectURL(u));fulls=[]};
 const jpeg=b=>URL.createObjectURL(new Blob([b],{type:'image/jpeg'}));
 async function thumbUrl(id){if(!urls.has(id)){const b=await read('thumb',id);if(!b)return '';if(!urls.has(id))urls.set(id,jpeg(b))}return urls.get(id)}
-function paint(el){
+function paint(el,bag=fulls){
   for(const i of el.querySelectorAll('img[data-p]'))thumbUrl(i.dataset.p).then(u=>{if(u)i.src=u}).catch(()=>{});
-  for(const i of el.querySelectorAll('img[data-f]'))read('full',i.dataset.f).then(b=>{if(b&&i.isConnected){const u=jpeg(b);fulls.push(u);i.src=u}}).catch(()=>{});
+  for(const i of el.querySelectorAll('img[data-f]'))read('full',i.dataset.f).then(b=>{if(b&&i.isConnected){const u=jpeg(b);bag.push(u);i.src=u}}).catch(()=>{});
 }
 const cover=x=>`<span class="ph${x.gone?' gone':''}">${x.photos[0]?`<img alt="" data-p="${esc(x.photos[0])}">`:'写真なし'}${x.gone?'<i>手放した</i>':''}</span>`;
 async function drop(ids){
@@ -129,7 +129,7 @@ $('grid').onclick=e=>{const b=e.target.closest('.card');if(b)openView(b.dataset.
 // ---- 1点の詳細 ----
 let cur=null,delArm=false,trail=[];
 const pairs=(w,me)=>{const l=w.items.filter(i=>i!==me).map(get).filter(Boolean);return l.length?`<div class="with">${l.map(x=>`<button data-id="${esc(x.id)}">${cover(x)}${esc(label(x))}</button>`).join('')}</div>`:''};
-const wearHtml=(w,me)=>`<div class="wear"><div class="wh"><b>${jdate(w.date)}${w.place?'　'+esc(w.place):''}</b><button data-w="${esc(w.id)}" aria-label="${jdate(w.date)}の記録を編集">編集</button></div>${w.note?`<p>${esc(w.note)}</p>`:''}${pairs(w,me)}</div>`;
+const wearHtml=(w,me)=>`<div class="wear"><div class="wh"><b>${jdate(w.date)}${w.place?'　'+esc(w.place):''}</b><button data-w="${esc(w.id)}" aria-label="${jdate(w.date)}の記録を編集">編集</button></div>${w.photos.length?`<div class="wph">${w.photos.map((p,i)=>`<button data-ph="${esc(w.id)}" data-i="${i}" aria-label="写真${i+1}を大きく見る"><span class="ph"><img alt="" data-p="${esc(p)}"></span></button>`).join('')}</div>`:''}${w.note?`<p>${esc(w.note)}</p>`:''}${pairs(w,me)}</div>`;
 function openView(id,stay){
   const x=get(id);if(!x)return $('view').close();cur=id;arm(false);$('delmsg').textContent='';
   if(!stay){freeFull();$('shots').innerHTML=x.photos.map((p,i)=>`<img data-f="${esc(p)}" alt="${esc(label(x))}の写真${i+1}">`).join('');$('shots').hidden=!x.photos.length;$('shots').scrollLeft=0;paint($('shots'))}
@@ -153,7 +153,7 @@ $('dtags').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(get(cur)?.gone)$('showgone').checked=true;cat='';kinds.clear();seasons.clear();tags=new Set([b.dataset.t]);$('q').value='';
   $('view').close();if($('wears').open)$('wears').close();panel(false);again();scrollTo({top:$('bar').offsetTop})};
 $('edit').onclick=()=>{const x=get(cur);if(x)openForm({...structuredClone(x),isNew:false,added:[],removed:[]})};
-$('dwears').onclick=wearClick;$('wadd2').onclick=()=>openWear(null,[cur]);
+$('dwears').onclick=wearClick;$('wadd2').onclick=()=>openWear(newWear([cur]));
 $('gone').onclick=async()=>{const x=get(cur);try{await tx(['items'],t=>t('items').put({...x,gone:!x.gone,updatedAt:Date.now()}));touch();await reload();openView(x.id,true);$('delmsg').textContent=x.gone?'手持ちに戻しました。':'普段の一覧から外しました。「絞り込み」でいつでも表示できます。'}catch{$('delmsg').textContent='変更できませんでした。もう一度お試しください。'}};
 $('del').onclick=async()=>{
   const x=get(cur),l=wornBy.get(cur)||[];if(!x)return;
@@ -194,29 +194,32 @@ $('unit').onclick=e=>{const b=e.target.closest('button');if(b){unit=b.dataset.u;
 $('sizes').oninput=e=>{const i=e.target,t=i.value.normalize('NFKC').trim().replace(',','.'),n=/^\d*\.?\d*$/.test(t)?+t:NaN,o=i.nextElementSibling;
   if(n>0){draft.size[i.dataset.k]=Math.round((unit==='cm'?n:n*SHAKU)*100)/100;o.textContent=other(draft.size[i.dataset.k])}else{delete draft.size[i.dataset.k];o.textContent=t&&!(n===0)?'数字で入力してください':''}keep()};
 
-function drawPics(){
-  $('pics').innerHTML=draft.photos.map((p,i)=>`<div class="pic"><button type="button" class="ph" data-c="${i}" aria-label="写真${i+1}を表紙にする"><img alt="" data-p="${esc(p)}"></button>${i?'':'<span>表紙</span>'}<button type="button" class="x" data-x="${i}" aria-label="写真${i+1}を外す">×</button></div>`).join('')+`<label id="pick"><input id="file" type="file" accept="image/*" multiple><span>${busy?'写真を<br>保存中…':'＋<br>写真を撮る<br>・選ぶ'}</span></label>`;
-  paint($('pics'));$('save').disabled=busy>0||saving;
-}
-$('pics').onclick=e=>{const b=e.target.closest('button');if(!b||saving)return;
-  if(b.dataset.x)draft.removed.push(...draft.photos.splice(+b.dataset.x,1));else draft.photos.unshift(...draft.photos.splice(+b.dataset.c,1));
-  drawPics();keep()};
+// 写真欄（品物の登録と、着た日の記録で共用）
+function picsHtml(d,fid){return d.photos.map((p,i)=>`<div class="pic"><button type="button" class="ph" data-c="${i}" aria-label="写真${i+1}を表紙にする"><img alt="" data-p="${esc(p)}"></button>${i?'':'<span>表紙</span>'}<button type="button" class="x" data-x="${i}" aria-label="写真${i+1}を外す">×</button></div>`).join('')+`<label class="pick"><input id="${fid}" class="file" type="file" accept="image/*" multiple><span>${busy?'写真を<br>保存中…':'＋<br>写真を撮る<br>・選ぶ'}</span></label>`}
+function drawPics(){$('pics').innerHTML=picsHtml(draft,'file');paint($('pics'));$('save').disabled=busy>0||saving}
+function drawWPics(){$('wpics').innerHTML=picsHtml(wd,'wfile');paint($('wpics'));$('wsave').disabled=busy>0||saving}
 const loadImg=f=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=()=>{URL.revokeObjectURL(i.src);no({code:'decode'})};i.src=URL.createObjectURL(f)});
 const shrink=(img,max,q)=>new Promise((ok,no)=>{const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{c.width=c.height=0;b?ok(b.arrayBuffer()):no({code:'decode'})},'image/jpeg',q)});
-$('pics').onchange=async e=>{
-  if(e.target.id!=='file')return;const files=[...e.target.files],d=draft;if(!files.length)return;
-  $('ferr').textContent='';busy++;drawPics();let fail='';
-  for(const f of files){
-    if(draft!==d)break;
-    try{
-      const img=await loadImg(f),a=await shrink(img,1800,.85),b=await shrink(img,640,.82),id=uid();URL.revokeObjectURL(img.src);
-      await tx(['full','thumb'],t=>{t('full').put(a,id);t('thumb').put(b,id)});
-      if(draft!==d){drop([id]);break}
-      d.photos.push(id);d.added.push(id);keep();drawPics();
-    }catch(x){fail=full(x)?NOSPACE:x?.code==='decode'?'読み込めない写真がありました。別の写真でお試しください。':'写真を保存できませんでした。もう一度選んでください。'}
-  }
-  busy--;if(draft){drawPics();if(draft===d)$('ferr').textContent=fail}
-};
+function bindPics(box,now,draw,store,err){
+  box.onclick=e=>{const b=e.target.closest('button'),d=now();if(!b||!d||saving)return;
+    if(b.dataset.x)d.removed.push(...d.photos.splice(+b.dataset.x,1));else d.photos.unshift(...d.photos.splice(+b.dataset.c,1));
+    draw();store()};
+  box.onchange=async e=>{
+    if(e.target.type!=='file')return;const files=[...e.target.files],d=now();if(!files.length||!d)return;
+    err.textContent='';busy++;draw();let fail='';
+    for(const f of files){
+      if(now()!==d)break;
+      try{
+        const img=await loadImg(f),a=await shrink(img,1800,.85),b=await shrink(img,640,.82),id=uid();URL.revokeObjectURL(img.src);
+        await tx(['full','thumb'],t=>{t('full').put(a,id);t('thumb').put(b,id)});
+        if(now()!==d){drop([id]);break}
+        d.photos.push(id);d.added.push(id);store();draw();
+      }catch(x){fail=full(x)?NOSPACE:x?.code==='decode'?'読み込めない写真がありました。別の写真でお試しください。':'写真を保存できませんでした。もう一度選んでください。'}
+    }
+    busy--;if(now()){draw();if(now()===d)err.textContent=fail}
+  };
+}
+bindPics($('pics'),()=>draft,drawPics,keep,$('ferr'));
 
 function drawTags(){
   $('ftags').innerHTML=draft.tags.map(t=>`<button type="button" class="tag" aria-pressed="true" data-t="${esc(t)}" aria-label="${esc(t)}を外す">${esc(t)} ×</button>`).join('');
@@ -248,36 +251,56 @@ $('f').onsubmit=async e=>{
 };
 
 // ---- 着た日の記録 ----
-let wear=null,picked=new Set,wArm=false;
+let wd=null,wbefore='',wquit=false,picked=new Set,wArm=false;
 const wearText=w=>{const [y,m,d]=(w.date||'--').split('-');return norm([jdate(w.date),w.date,`${y}/${+m}/${+d}`,w.place,w.note,...w.items.map(get).filter(Boolean).flatMap(x=>[x.name,noText(x),x.kind,...x.tags])].join(' '))};
 function drawWears(){
   const q=norm($('wq').value).split(/\s+/).filter(Boolean),l=wears.filter(w=>{const t=wearText(w);return q.every(k=>t.includes(k))});
   $('wq').hidden=!wears.length;$('wnone').textContent=wears.length?q.length?l.length?`${l.length}件（全${wears.length}件）`:'条件に合う記録がありません。':`${wears.length}件`:items.length?'まだ記録がありません。「＋ 記録」から、着た日と使ったものを残せます。':'先に着物や帯を登録すると、着た日を記録できます。';$('wadd').hidden=!items.length;$('wlist').innerHTML=l.slice(0,200).map(w=>wearHtml(w)).join('');paint($('wlist'))}
 $('wq').oninput=drawWears;
 $('wopen').onclick=()=>{$('wq').value='';drawWears();$('wears').showModal();$('wears').scrollTop=0};
-$('wclose').onclick=()=>$('wears').close();$('wadd').onclick=()=>openWear(null,[]);
+$('wclose').onclick=()=>$('wears').close();$('wadd').onclick=()=>openWear(newWear([]));
 $('wlist').onclick=wearClick;
-function wearClick(e){const b=e.target.closest('button');if(!b)return;if(b.dataset.w)openWear(wears.find(w=>w.id===b.dataset.w));else{if($('view').open)trail.push(cur);openView(b.dataset.id)}}
-function openWear(w,ids){
-  wear=w||null;picked=new Set(w?w.items.filter(get):ids);$('wftitle').textContent=w?'記録を編集':'着た日を記録';$('wferr').textContent='';
-  $('wdate').value=w?w.date:today();$('wplace').value=w?.place||'';$('wnote').value=w?.note||'';$('pq').value='';$('wdel').hidden=!w;wArm=false;$('wdel').textContent='この記録を削除する';
-  drawPick();$('wform').showModal();$('wform').scrollTop=0;
+function wearClick(e){const b=e.target.closest('button');if(!b)return;const w=wears.find(w=>w.id===(b.dataset.w||b.dataset.ph));if(b.dataset.ph)openPhotos(w,+b.dataset.i);else if(b.dataset.w)openWear(editWear(w));else{if($('view').open)trail.push(cur);openView(b.dataset.id)}}
+const keepW=()=>{wd?ls.set('wdraft',JSON.stringify(wd)):ls.del('wdraft')};
+const newWear=ids=>({id:uid(),isNew:true,date:today(),place:'',note:'',items:ids,photos:[],createdAt:0,added:[],removed:[]});
+const editWear=w=>({...structuredClone(w),items:w.items.filter(get),isNew:false,added:[],removed:[]});
+function askQuitW(v){wquit=v;$('wcancel').textContent=v?'破棄する':'やめる';$('wcancel').classList.toggle('bad',v)}
+function openWear(d,resumed){
+  wd=d;picked=new Set(d.items);wbefore=resumed?'':plain(d);askQuitW(false);$('wftitle').textContent=d.isNew?'着た日を記録':'記録を編集';$('wferr').textContent='';
+  $('wdate').value=d.date;$('wplace').value=d.place;$('wnote').value=d.note;$('pq').value='';$('wdel').hidden=d.isNew;wArm=false;$('wdel').textContent='この記録を削除する';
+  drawWPics();drawPick();keepW();$('wform').showModal();$('wform').scrollTop=0;
 }
+for(const [i,k] of [['wdate','date'],['wplace','place'],['wnote','note']])$(i).oninput=()=>{wd[k]=$(i).value;keepW()};
+bindPics($('wpics'),()=>wd,drawWPics,keepW,$('wferr'));
 function drawPick(){
   const w=norm($('pq').value).split(/\s+/).filter(Boolean),o=Object.keys(CATS);$('pn').textContent=picked.size;
   const l=items.filter(x=>picked.has(x.id)||!x.gone&&w.every(k=>norm([x.name,noText(x),CATS[x.cat].label,x.kind,...x.tags].join(' ')).includes(k))).sort((a,b)=>picked.has(b.id)-picked.has(a.id)||o.indexOf(a.cat)-o.indexOf(b.cat)||b.createdAt-a.createdAt).slice(0,200);
   $('pgrid').innerHTML=l.map(x=>`<button type="button" data-id="${esc(x.id)}" aria-pressed="${picked.has(x.id)}">${cover(x)}${esc(label(x))}</button>`).join('');paint($('pgrid'));
 }
 $('pq').oninput=drawPick;
-$('pgrid').onclick=e=>{const b=e.target.closest('button');if(b){flip(picked,b.dataset.id);b.setAttribute('aria-pressed',picked.has(b.dataset.id));$('pn').textContent=picked.size}};
-$('wcancel').onclick=()=>$('wform').close();$('wform').addEventListener('cancel',e=>e.preventDefault());
-async function afterWear(){$('wform').close();touch();await reload();if($('wears').open)drawWears();if($('view').open)openView(cur,true)}
-$('wf').onsubmit=async e=>{
-  e.preventDefault();const err=m=>{$('wferr').textContent=m;$('wform').scrollTop=0};
-  if(!$('wdate').value)return err('着た日を入力してください。');if(!picked.size)return err('使ったものを1点以上選んでください。');
-  const now=Date.now();try{await tx(['wears'],t=>t('wears').put(cleanWear({id:wear?.id||uid(),date:$('wdate').value,place:$('wplace').value.trim(),note:$('wnote').value.trim(),items:[...picked],createdAt:wear?.createdAt||now,updatedAt:now})));await afterWear()}catch(x){err(full(x)?NOSPACE:'保存できませんでした。もう一度お試しください。')}
+$('pgrid').onclick=e=>{const b=e.target.closest('button');if(b){flip(picked,b.dataset.id);wd.items=[...picked];keepW();b.setAttribute('aria-pressed',picked.has(b.dataset.id));$('pn').textContent=picked.size}};
+function closeWear(){wd=null;keepW();$('wpics').innerHTML='';$('wform').close()}
+$('wcancel').onclick=()=>{
+  if(saving)return;
+  if(!wquit&&plain(wd)!==wbefore){askQuitW(true);$('wferr').textContent='入力した内容は保存されていません。やめるなら、もう一度「破棄する」を押してください。';$('wform').scrollTop=0;return}
+  const a=wd.added;closeWear();drop(a);
 };
-$('wdel').onclick=async()=>{if(!wArm){wArm=true;$('wdel').textContent='本当に削除する（元に戻せません）';return}try{await tx(['wears','dels'],t=>{t('wears').delete(wear.id);t('dels').put({id:wear.id,at:Date.now()})});await afterWear()}catch{$('wferr').textContent='削除できませんでした。もう一度お試しください。'}};
+$('wform').addEventListener('cancel',e=>e.preventDefault());
+async function afterWear(ids){closeWear();await drop(ids);touch();await reload();if($('wears').open)drawWears();if($('view').open)openView(cur,true)}
+$('wf').onsubmit=async e=>{
+  e.preventDefault();if(saving||busy||!wd)return;askQuitW(false);const d=wd,err=m=>{$('wferr').textContent=m;$('wform').scrollTop=0};
+  if(!d.date)return err('着た日を入力してください。');if(!d.items.length&&!d.photos.length)return err('使ったものを選ぶか、写真を登録してください。');
+  saving=true;$('wsave').disabled=true;const now=Date.now();
+  try{await tx(['wears'],t=>t('wears').put(cleanWear({...d,place:d.place.trim(),note:d.note.trim(),createdAt:d.createdAt||now,updatedAt:now})));await afterWear(d.removed);navigator.storage?.persist?.().catch(()=>{})}catch(x){err(full(x)?NOSPACE:'保存できませんでした。もう一度お試しください。')}
+  saving=false;$('wsave').disabled=false;
+};
+$('wdel').onclick=async()=>{if(saving||busy)return;if(!wArm){wArm=true;$('wdel').textContent='本当に削除する（元に戻せません）';return}
+  const d=wd;try{await tx(['wears','dels'],t=>{t('wears').delete(d.id);t('dels').put({id:d.id,at:Date.now()})});await afterWear([...new Set([...d.photos,...d.added,...d.removed])])}catch{$('wferr').textContent='削除できませんでした。もう一度お試しください。'}};
+// 着た日の写真を大きく見る
+let pvb=[];
+function openPhotos(w,i){$('pvt').textContent=jdate(w.date);$('pvs').innerHTML=w.photos.map((p,n)=>`<img data-f="${esc(p)}" alt="${jdate(w.date)}の写真${n+1}">`).join('');paint($('pvs'),pvb);$('pv').showModal();$('pvs').scrollLeft=i*$('pvs').clientWidth}
+$('pvc').onclick=()=>$('pv').close();
+$('pv').addEventListener('close',()=>{$('pvs').innerHTML='';pvb.forEach(u=>URL.revokeObjectURL(u));pvb=[]});
 
 // ---- 手動バックアップ（無圧縮ZIP。写真はPCでもそのまま開ける） ----
 const CT=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
@@ -309,7 +332,7 @@ $('cfg').addEventListener('close',()=>{const u=burl;burl='';bfile=null;if(u)setT
 $('mk').onclick=async()=>{
   $('mk').disabled=true;$('share').hidden=$('dl').hidden=true;say('作成しています…');
   try{
-    const ids=items.flatMap(x=>x.photos),meta=new TextEncoder().encode(JSON.stringify({app:'kimono-cho',version:1,items,wears},null,1)).buffer;let k=0,lost=0;
+    const ids=[...items,...wears].flatMap(x=>x.photos),meta=new TextEncoder().encode(JSON.stringify({app:'kimono-cho',version:1,items,wears},null,1)).buffer;let k=0,lost=0;
     const blob=await makeZip(['data.json',...ids.flatMap(i=>[`photos/${i}.jpg`,`thumbs/${i}.jpg`])],async n=>{if(n==='data.json')return meta;if(++k%10===0)say(`作成しています… ${Math.round(k/ids.length*50)}%`);const b=await read(n[0]==='p'?'full':'thumb',n.slice(7,-4));if(!b)lost++;return b});
     const name=`kimono-${today().replace(/-/g,'')}.zip`;bfile=new File([blob],name,{type:'application/zip'});if(burl)URL.revokeObjectURL(burl);burl=URL.createObjectURL(bfile);
     $('dl').href=burl;$('dl').download=name;const can=!!navigator.canShare?.({files:[bfile]});$('share').hidden=!can;$('dl').hidden=can;
@@ -324,10 +347,10 @@ $('imp').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;say('読み込んでいます…');let add=0,upd=0,wn=0,miss=0;
   try{
     const g=await readZip(f),j=JSON.parse(new TextDecoder().decode(await g('data.json')));if(j.app!=='kimono-cho'||j.version!==1||!Array.isArray(j.items))throw new Error('zip');
-    for(const v of j.items){if(!v?.id)continue;const x=cleanItem(v),o=get(x.id);if(o&&o.updatedAt>=x.updatedAt)continue;const ph=[];
-      for(const id of x.photos){const a=await g(`photos/${id}.jpg`),b=await g(`thumbs/${id}.jpg`);if(a&&b)ph.push([id,a,b]);else miss++}
+    const pick=async l=>{const ph=[];for(const id of l){const a=await g(`photos/${id}.jpg`),b=await g(`thumbs/${id}.jpg`);if(a&&b)ph.push([id,a,b]);else miss++}return ph};
+    for(const v of j.items){if(!v?.id)continue;const x=cleanItem(v),o=get(x.id);if(o&&o.updatedAt>=x.updatedAt)continue;const ph=await pick(x.photos);
       if(dels.has(x.id))x.updatedAt=Date.now();await tx(['items','full','thumb','dels'],t=>{t('dels').delete(x.id);for(const [id,a,b] of ph){t('full').put(a,id);t('thumb').put(b,id)}t('items').put(x)});o?upd++:add++;say(`読み込んでいます… ${add+upd}点`)}
-    for(const v of Array.isArray(j.wears)?j.wears:[]){if(!v?.id)continue;const w=cleanWear(v),o=wears.find(y=>y.id===w.id);if(o&&o.updatedAt>=w.updatedAt)continue;if(dels.has(w.id))w.updatedAt=Date.now();await tx(['wears','dels'],t=>{t('wears').put(w);t('dels').delete(w.id)});wn++}
+    for(const v of Array.isArray(j.wears)?j.wears:[]){if(!v?.id)continue;const w=cleanWear(v),o=wears.find(y=>y.id===w.id);if(o&&o.updatedAt>=w.updatedAt)continue;const ph=await pick(w.photos);if(dels.has(w.id))w.updatedAt=Date.now();await tx(['wears','dels','full','thumb'],t=>{for(const [id,a,b] of ph){t('full').put(a,id);t('thumb').put(b,id)}t('wears').put(w);t('dels').delete(w.id)});wn++}
     say(`戻しました。追加${add}点、更新${upd}点、着た日${wn}件。`+(miss?`見つからない写真が${miss}枚ありました。`:''));if(add+upd+wn)touch();
   }catch(x){say((full(x)?NOSPACE:'このファイルは読み込めませんでした。着物帳で作ったバックアップか確認してください。')+(add+upd?`（${add+upd}点までは戻しました）`:''))}
   await reload();await numbering();binfo();
@@ -361,7 +384,7 @@ const toB64=b=>new Promise((ok,no)=>{const r=new FileReader;r.onload=()=>ok(r.re
 const fromB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
 const queueSync=(ms=1500)=>{if(!linked())return;clearTimeout(timer);timer=setTimeout(sync,ms)};
 async function sync(){
-  if(!linked())return;if(syncing){rerun=true;return}if(draft){queueSync(5000);return}
+  if(!linked())return;if(syncing){rerun=true;return}if(draft||wd){queueSync(5000);return}
   syncing=true;rerun=false;status('Googleと同期しています…');const start=edits,tried=new Set;let miss=0,n=0;
   try{
     const R=await remote('pull'),have=new Set(R.photos),ri=new Map(R.items.map(v=>[v.id,v])),rw=new Map(R.wears.map(v=>[v.id,v]));
@@ -384,10 +407,19 @@ async function sync(){
       if(o)await drop(o.photos.filter(i=>!x.photos.includes(i)));
       n++;status(`受け取っています… ${n}/${inn.length}点`);if(n%5===0)await reload();
     }
-    for(const v of R.wears){const o=wears.find(w=>w.id===v.id);if(!newer(o,v))continue;const w=cleanWear(v);await tx(['wears','dels'],t=>{if(v.deleted){t('wears').delete(w.id);t('dels').put({id:w.id,at:w.updatedAt})}else{t('wears').put(w);t('dels').delete(w.id)}});n++}
+    const gw=id=>wears.find(w=>w.id===id),wp=R.version>=3; // 着た日の写真は、中継プログラムが新しいときだけやり取りする
+    for(const v of R.wears){
+      const o=gw(v.id);if(!newer(o,v)||wd?.id===v.id)continue;const w=cleanWear(v);
+      if(v.deleted){await tx(['wears','dels'],t=>{t('wears').delete(w.id);t('dels').put({id:w.id,at:w.updatedAt})});if(o)await drop(o.photos);n++;continue}
+      if(!wp&&o)w.photos=o.photos;
+      const got=[];for(const id of w.photos)if(!await read('thumb',id)){const p=await fetchPhoto(id);if(p)got.push(p)}
+      if(wd?.id===w.id||!newer(gw(w.id),w))continue;
+      await tx(['wears','dels','full','thumb'],t=>{for(const [id,a,b] of got){t('full').put(a,id);t('thumb').put(b,id)}t('wears').put(w);t('dels').delete(w.id)});
+      if(o)await drop(o.photos.filter(i=>!w.photos.includes(i)));n++;
+    }
     // 前に受け取れなかった写真を取り直す
     const local=new Set(await tx(['thumb'],t=>t('thumb').getAllKeys(),'readonly'));
-    for(const x of items)for(const id of x.photos)if(!local.has(id)&&!tried.has(id)&&have.has(id)){const p=await fetchPhoto(id);if(p){await tx(['full','thumb'],t=>{t('full').put(p[1],id);t('thumb').put(p[2],id)});n++}}
+    for(const x of [...items,...wears])for(const id of x.photos)if(!local.has(id)&&!tried.has(id)&&have.has(id)){const p=await fetchPhoto(id);if(p){await tx(['full','thumb'],t=>{t('full').put(p[1],id);t('thumb').put(p[2],id)});n++}}
     if(n)await reload();
     // 管理番号はシートを正とし、シートと違う品だけ書き戻す
     if(R.version>=2){
@@ -409,11 +441,18 @@ async function sync(){
     }
     await flush();
     const gone=m=>[...dels.values()].filter(d=>{const r=m.get(d.id);return r&&!r.deleted&&d.at>=r.updatedAt}).map(d=>({id:d.id,deleted:true,updatedAt:d.at}));
-    const di=gone(ri),dw=gone(rw),uw=wears.filter(w=>{const r=rw.get(w.id);return !r||w.updatedAt>+r.updatedAt});
+    const di=gone(ri),dw=gone(rw),uw=[];
     if(di.length)await remote('push',{items:di});
+    for(const {id} of [...wears]){
+      let w=gw(id);const r=rw.get(id);if(!w||wd?.id===id)continue;let sent=0;
+      if(wp)for(const p of w.photos)if(!have.has(p)){const b=await read('full',p);if(!b)continue;status('着た日の写真を送っています…');await remote('putPhoto',{id:p,name:`${w.date}_${w.place||'着た日'}`,data:await toB64(b)});have.add(p);sent++}
+      // 古い中継プログラムのときに付けた写真を、あとから書き足す
+      if(wp&&r&&!r.deleted&&w.updatedAt===+r.updatedAt&&w.photos.join()!==(r.photos||[]).join()){w={...w,updatedAt:Math.max(Date.now(),+r.updatedAt+1)};await tx(['wears'],t=>t('wears').put(w));sent++}
+      if(sent||!r||w.updatedAt>+r.updatedAt)uw.push(w);
+    }
     for(let i=0,l=[...uw,...dw];i<l.length;i+=50)await remote('push',{wears:l.slice(i,i+50)});
     ls.set('synced',String(Date.now()));if(edits===start)ls.del('dirty');else rerun=true;
-    idle();if(miss)status(`同期しましたが、ドライブに見つからない写真が${miss}枚ありました。`,true);else if(!(R.version>=2))status('保存済み。管理番号もシートに残すには、中継プログラムを新しくしてください。',true);remind();
+    idle();if(miss)status(`同期しましたが、ドライブに見つからない写真が${miss}枚ありました。`,true);else if(!wp)status('保存済み。着た日の写真もGoogleに残すには、中継プログラムを新しくしてください。',true);remind();
   }catch(e){try{await reload()}catch{}status(why(e),true)}
   syncing=false;if($('cfg').open)binfo();if(rerun)queueSync();
 }
@@ -440,5 +479,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(ls.get('
   idle();queueSync(500);
   let d=null;try{d=JSON.parse(ls.get('draft'))}catch{}
   if(d?.id&&[d.photos,d.tags,d.seasons,d.added,d.removed].every(Array.isArray)&&d.size&&Object.hasOwn(CATS,d.cat)){openForm(d,true);$('ferr').textContent='前回の書きかけを開きました。'}
-  else{const used=new Set(items.flatMap(x=>x.photos)),all=await tx(['thumb'],t=>t('thumb').getAllKeys(),'readonly').catch(()=>[]);if(!draft)drop(all.filter(i=>!used.has(i)))}
+  else{
+    let w=null;try{w=JSON.parse(ls.get('wdraft'))}catch{}
+    if(w?.id&&[w.items,w.photos,w.added,w.removed].every(Array.isArray)){openWear(w,true);$('wferr').textContent='前回の書きかけを開きました。';return}
+    const used=new Set([...items,...wears].flatMap(x=>x.photos)),all=await tx(['thumb'],t=>t('thumb').getAllKeys(),'readonly').catch(()=>[]);if(!draft&&!wd)drop(all.filter(i=>!used.has(i)))}
 })();
