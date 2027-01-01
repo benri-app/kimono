@@ -45,8 +45,8 @@ async function reload(){
   wornBy=new Map;for(const w of wears)for(const i of w.items)wornBy.has(i)?wornBy.get(i).push(w):wornBy.set(i,[w]);
   loaded=true;render();
 }
-// 管理番号（No.001〜）。名前とは別に自動で付き、名前を変えても変わらない。削除した番号は使い回さない。
-const noText=x=>x.no?'No.'+String(x.no).padStart(3,'0'):'番号なし';
+// 管理番号（No.0001〜）。名前とは別に自動で付き、名前を変えても変わらない。削除した番号は使い回さない。
+const noText=x=>x.no?'No.'+String(x.no).padStart(4,'0'):'番号なし';
 const label=x=>x.name||`${x.kind} ${noText(x)}`;
 const lastNo=()=>Math.max(+ls.get('lastno')||0,...items.map(x=>x.no));
 async function numbering(){
