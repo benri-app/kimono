@@ -33,7 +33,7 @@ const isDate=s=>/^\d{4}-\d\d-\d\d$/.test(s||'')?s:'';
 function cleanItem(v){
   const cat=Object.hasOwn(CATS,v.cat)?v.cat:'kimono',size={};
   for(const [k] of SIZES[CATS[cat].size]||[]){const n=+v.size?.[k];if(n>0&&n<10000)size[k]=n}
-  return{id:String(v.id),name:String(v.name||'名前なし').slice(0,100),cat,kind:String(v.kind||'その他'),seasons:strs(v.seasons),tags:strs(v.tags),size,shop:String(v.shop||'').slice(0,100),bought:isDate(v.bought),price:v.price!=null&&v.price!==''&&+v.price>=0?+v.price:null,memo:String(v.memo||'').slice(0,20000),photos:strs(v.photos),gone:!!v.gone,createdAt:+v.createdAt||0,updatedAt:+v.updatedAt||0};
+  return{id:String(v.id),no:Number.isInteger(+v.no)&&+v.no>0&&+v.no<1e6?+v.no:0,name:String(v.name??'').trim().slice(0,100),cat,kind:String(v.kind||'その他'),seasons:strs(v.seasons),tags:strs(v.tags),size,shop:String(v.shop||'').slice(0,100),bought:isDate(v.bought),price:v.price!=null&&v.price!==''&&+v.price>=0?+v.price:null,memo:String(v.memo||'').slice(0,20000),photos:strs(v.photos),gone:!!v.gone,createdAt:+v.createdAt||0,updatedAt:+v.updatedAt||0};
 }
 const cleanWear=v=>({id:String(v.id),date:isDate(v.date),place:String(v.place||'').slice(0,100),note:String(v.note||'').slice(0,5000),items:strs(v.items),createdAt:+v.createdAt||0,updatedAt:+v.updatedAt||0});
 
@@ -44,6 +44,16 @@ async function reload(){
   dels=new Map(c.map(d=>[d.id,d]));items=a.map(cleanItem);wears=b.map(cleanWear).sort((x,y)=>y.date.localeCompare(x.date)||y.createdAt-x.createdAt);
   wornBy=new Map;for(const w of wears)for(const i of w.items)wornBy.has(i)?wornBy.get(i).push(w):wornBy.set(i,[w]);
   loaded=true;render();
+}
+// 管理番号（No.001〜）。名前とは別に自動で付き、名前を変えても変わらない。削除した番号は使い回さない。
+const noText=x=>x.no?'No.'+String(x.no).padStart(3,'0'):'番号なし';
+const label=x=>x.name||`${x.kind} ${noText(x)}`;
+const lastNo=()=>Math.max(+ls.get('lastno')||0,...items.map(x=>x.no));
+async function numbering(){
+  let max=lastNo();const used=new Set,todo=[];
+  for(const x of [...items].sort((a,b)=>a.createdAt-b.createdAt||(a.id<b.id?-1:1)))x.no&&!used.has(x.no)?used.add(x.no):todo.push(x);
+  for(const x of todo){const no=++max;await tx(['items'],t=>t('items').put({...x,no,updatedAt:Date.now()}))}
+  ls.set('lastno',String(max));if(todo.length)await reload();return todo.length;
 }
 const last=x=>wornBy.get(x.id)?.[0]?.date||'';
 let edits=0;const touch=()=>{edits++;ls.set('dirty',ls.get('dirty')||String(Date.now()));queueSync()};
@@ -85,9 +95,9 @@ function render(){
   const base=live(),kc=countBy(base,x=>[x.cat+'/'+x.kind]),tc=tagRank(base);
   for(const k of kinds)if(!kc.has(k))kinds.delete(k);for(const t of tags)if(!tc.some(x=>x[0]===t))tags.delete(t);
   const w=norm($('q').value).split(/\s+/).filter(Boolean),s=$('sort').value;
-  const list=base.filter(x=>(!kinds.size||kinds.has(x.cat+'/'+x.kind))&&(!seasons.size||x.seasons.includes('通年')||x.seasons.some(v=>seasons.has(v)))&&[...tags].every(t=>x.tags.includes(t))&&w.every(k=>norm([x.name,x.kind,x.memo,x.shop,...x.tags].join(' ')).includes(k)));
+  const list=base.filter(x=>(!kinds.size||kinds.has(x.cat+'/'+x.kind))&&(!seasons.size||x.seasons.includes('通年')||x.seasons.some(v=>seasons.has(v)))&&[...tags].every(t=>x.tags.includes(t))&&w.every(k=>norm([x.name,noText(x),x.kind,x.memo,x.shop,...x.tags].join(' ')).includes(k)));
   const byNew=(a,b)=>b.createdAt-a.createdAt;
-  list.sort(s==='name'?(a,b)=>a.name.localeCompare(b.name,'ja'):s==='recent'?(a,b)=>last(b).localeCompare(last(a))||byNew(a,b):s==='unworn'?(a,b)=>last(a).localeCompare(last(b))||byNew(a,b):byNew);
+  list.sort(s==='name'?(a,b)=>!a.name-!b.name||a.name.localeCompare(b.name,'ja')||a.no-b.no:s==='no'?(a,b)=>a.no-b.no:s==='recent'?(a,b)=>last(b).localeCompare(last(a))||byNew(a,b):s==='unworn'?(a,b)=>last(a).localeCompare(last(b))||byNew(a,b):byNew);
   const n=kinds.size+seasons.size+tags.size,have=items.filter(x=>!x.gone).length;
   $('count').textContent=!items.length?'まだ登録がありません':n||w.length||cat?`${list.length}点を表示（全${have}点）`:`${have}点を登録`;
   $('bar').hidden=!items.length;$('empty').hidden=!!items.length;$('add').hidden=false;
@@ -97,7 +107,7 @@ function render(){
   $('gk').hidden=!ko.length;$('fk').innerHTML=press(ko,v=>kinds.has(v),'v');
   $('fs').innerHTML=press(SEASONS.filter(v=>v!=='通年').map(v=>[v,v]),v=>seasons.has(v),'v');
   $('gt').hidden=!tc.length;$('ft').innerHTML=press(tc.map(([t,c])=>[t,`${t} ${c}`]),v=>tags.has(v),'v');
-  $('grid').innerHTML=list.slice(0,shown).map(x=>`<button class="card" data-id="${esc(x.id)}">${cover(x)}<b>${esc(x.name)}</b><small>${esc(s==='recent'||s==='unworn'?(last(x)?'最後: '+jdate(last(x)):'着た記録なし'):[x.kind,...x.tags].join('・'))}</small></button>`).join('');
+  $('grid').innerHTML=list.slice(0,shown).map(x=>`<button class="card" data-id="${esc(x.id)}">${cover(x)}<b>${esc(label(x))}</b><small>${esc(s==='recent'||s==='unworn'?(last(x)?'最後: '+jdate(last(x)):'着た記録なし'):[...(x.name?[noText(x),x.kind]:[]),...x.tags].join('・'))}</small></button>`).join('');
   paint($('grid'));$('more').hidden=list.length<=shown;
   $('msg').textContent=items.length&&!list.length?'条件に合うものがありません。':'';
   remind();
@@ -116,13 +126,13 @@ $('grid').onclick=e=>{const b=e.target.closest('.card');if(b)openView(b.dataset.
 
 // ---- 1点の詳細 ----
 let cur=null,delArm=false,trail=[];
-const pairs=(w,me)=>{const l=w.items.filter(i=>i!==me).map(get).filter(Boolean);return l.length?`<div class="with">${l.map(x=>`<button data-id="${esc(x.id)}">${cover(x)}${esc(x.name)}</button>`).join('')}</div>`:''};
+const pairs=(w,me)=>{const l=w.items.filter(i=>i!==me).map(get).filter(Boolean);return l.length?`<div class="with">${l.map(x=>`<button data-id="${esc(x.id)}">${cover(x)}${esc(label(x))}</button>`).join('')}</div>`:''};
 const wearHtml=(w,me)=>`<div class="wear"><div class="wh"><b>${jdate(w.date)}${w.place?'　'+esc(w.place):''}</b><button data-w="${esc(w.id)}" aria-label="${jdate(w.date)}の記録を編集">編集</button></div>${w.note?`<p>${esc(w.note)}</p>`:''}${pairs(w,me)}</div>`;
 function openView(id,stay){
   const x=get(id);if(!x)return $('view').close();cur=id;arm(false);$('delmsg').textContent='';
-  if(!stay){freeFull();$('shots').innerHTML=x.photos.map((p,i)=>`<img data-f="${esc(p)}" alt="${esc(x.name)}の写真${i+1}">`).join('');$('shots').hidden=!x.photos.length;$('shots').scrollLeft=0;paint($('shots'))}
+  if(!stay){freeFull();$('shots').innerHTML=x.photos.map((p,i)=>`<img data-f="${esc(p)}" alt="${esc(label(x))}の写真${i+1}">`).join('');$('shots').hidden=!x.photos.length;$('shots').scrollLeft=0;paint($('shots'))}
   $('snum').textContent=x.photos.length>1?`写真${x.photos.length}枚（横にスワイプ）`:'';
-  $('dname').textContent=x.name;$('dkind').textContent=[CATS[x.cat].label+(x.kind===CATS[x.cat].label?'':'／'+x.kind),...x.seasons,...(x.gone?['手放した']:[])].join('・');
+  $('dname').textContent=label(x);$('dkind').textContent=[noText(x),CATS[x.cat].label+(x.kind===CATS[x.cat].label?'':'／'+x.kind),...x.seasons,...(x.gone?['手放した']:[])].join('・');
   $('dtags').innerHTML=x.tags.map(t=>`<button class="tag" data-t="${esc(t)}" aria-label="${esc(t)}で絞り込む">${esc(t)}</button>`).join('');$('dtags').hidden=!x.tags.length;
   $('dmemo').textContent=x.memo;$('dmemo').hidden=!x.memo;
   const info=[...(SIZES[CATS[x.cat].size]||[]).filter(([k])=>x.size[k]).map(([k,l])=>[l,sizeText(x.size[k])]),['購入先',x.shop],['購入日',x.bought&&jdate(x.bought)],['価格',x.price==null?'':x.price.toLocaleString('ja-JP')+'円'],['登録日',x.createdAt?new Date(x.createdAt).toLocaleDateString('ja-JP',{dateStyle:'long'}):'']].filter(r=>r[1]);
@@ -158,7 +168,7 @@ const plain=d=>JSON.stringify({...d,added:0,removed:0});
 function keep(){draft?ls.set('draft',JSON.stringify(draft)):ls.del('draft')}
 $('kind').innerHTML='<option value="">選んでください</option>'+Object.entries(CATS).map(([c,o])=>`<optgroup label="${o.label}">${o.kinds.map(k=>`<option value="${c}/${k}">${k}</option>`).join('')}</optgroup>`).join('');
 function openForm(d,resumed){
-  draft=d;before=resumed?'':plain(d);askQuit(false);$('ftitle').textContent=d.isNew?'新しく登録':'編集';$('ferr').textContent='';
+  draft=d;before=resumed?'':plain(d);askQuit(false);$('ftitle').textContent=d.isNew?'新しく登録':noText(d)+'を編集';$('ferr').textContent='';
   for(const k of ['name','shop','bought','memo'])$(k).value=d[k];$('price').value=d.price??'';$('tag').value='';
   const v=d.kind?d.cat+'/'+d.kind:'';$('kind').value=v;
   if(v&&$('kind').value!==v){$('kind').add(new Option(d.kind,v));$('kind').value=v}
@@ -225,19 +235,19 @@ $('cancel').onclick=()=>{
 $('form').addEventListener('cancel',e=>e.preventDefault());
 $('f').onsubmit=async e=>{
   e.preventDefault();if(saving||busy||!draft)return;putTag();const d=draft;askQuit(false);
-  const bad=!d.name.trim()?['name','名前を入力してください。']:!d.kind?['kind','種類を選んでください。']:null;
+  const bad=!d.kind?['kind','種類を選んでください。']:null;
   if(bad){$('ferr').textContent=bad[1];$(bad[0]).focus();return}
   saving=true;$('save').disabled=true;$('ferr').textContent='';const now=Date.now();
   try{
-    await tx(['items'],t=>t('items').put(cleanItem({...d,name:d.name.trim(),createdAt:d.createdAt||now,updatedAt:now})));
-    draft=null;keep();$('form').close();await drop(d.removed);touch();await reload();if($('view').open&&cur===d.id)openView(d.id);navigator.storage?.persist?.().catch(()=>{});
+    await tx(['items'],t=>t('items').put(cleanItem({...d,no:get(d.id)?.no||d.no||lastNo()+1,createdAt:d.createdAt||now,updatedAt:now})));
+    draft=null;keep();$('form').close();await drop(d.removed);touch();await reload();ls.set('lastno',String(lastNo()));if($('view').open&&cur===d.id)openView(d.id);navigator.storage?.persist?.().catch(()=>{});
   }catch(x){$('ferr').textContent=full(x)?NOSPACE:'保存できませんでした。入力は残っています。もう一度「保存」を押してください。';$('form').scrollTop=0}
   saving=false;$('save').disabled=false;
 };
 
 // ---- 着た日の記録 ----
 let wear=null,picked=new Set,wArm=false;
-const wearText=w=>{const [y,m,d]=(w.date||'--').split('-');return norm([jdate(w.date),w.date,`${y}/${+m}/${+d}`,w.place,w.note,...w.items.map(get).filter(Boolean).flatMap(x=>[x.name,x.kind,...x.tags])].join(' '))};
+const wearText=w=>{const [y,m,d]=(w.date||'--').split('-');return norm([jdate(w.date),w.date,`${y}/${+m}/${+d}`,w.place,w.note,...w.items.map(get).filter(Boolean).flatMap(x=>[x.name,noText(x),x.kind,...x.tags])].join(' '))};
 function drawWears(){
   const q=norm($('wq').value).split(/\s+/).filter(Boolean),l=wears.filter(w=>{const t=wearText(w);return q.every(k=>t.includes(k))});
   $('wq').hidden=!wears.length;$('wnone').textContent=wears.length?q.length?l.length?`${l.length}件（全${wears.length}件）`:'条件に合う記録がありません。':`${wears.length}件`:items.length?'まだ記録がありません。「＋ 記録」から、着た日と使ったものを残せます。':'先に着物や帯を登録すると、着た日を記録できます。';$('wadd').hidden=!items.length;$('wlist').innerHTML=l.slice(0,200).map(w=>wearHtml(w)).join('');paint($('wlist'))}
@@ -253,8 +263,8 @@ function openWear(w,ids){
 }
 function drawPick(){
   const w=norm($('pq').value).split(/\s+/).filter(Boolean),o=Object.keys(CATS);$('pn').textContent=picked.size;
-  const l=items.filter(x=>picked.has(x.id)||!x.gone&&w.every(k=>norm([x.name,CATS[x.cat].label,x.kind,...x.tags].join(' ')).includes(k))).sort((a,b)=>picked.has(b.id)-picked.has(a.id)||o.indexOf(a.cat)-o.indexOf(b.cat)||b.createdAt-a.createdAt).slice(0,200);
-  $('pgrid').innerHTML=l.map(x=>`<button type="button" data-id="${esc(x.id)}" aria-pressed="${picked.has(x.id)}">${cover(x)}${esc(x.name)}</button>`).join('');paint($('pgrid'));
+  const l=items.filter(x=>picked.has(x.id)||!x.gone&&w.every(k=>norm([x.name,noText(x),CATS[x.cat].label,x.kind,...x.tags].join(' ')).includes(k))).sort((a,b)=>picked.has(b.id)-picked.has(a.id)||o.indexOf(a.cat)-o.indexOf(b.cat)||b.createdAt-a.createdAt).slice(0,200);
+  $('pgrid').innerHTML=l.map(x=>`<button type="button" data-id="${esc(x.id)}" aria-pressed="${picked.has(x.id)}">${cover(x)}${esc(label(x))}</button>`).join('');paint($('pgrid'));
 }
 $('pq').oninput=drawPick;
 $('pgrid').onclick=e=>{const b=e.target.closest('button');if(b){flip(picked,b.dataset.id);b.setAttribute('aria-pressed',picked.has(b.dataset.id));$('pn').textContent=picked.size}};
@@ -318,7 +328,7 @@ $('imp').onchange=async e=>{
     for(const v of Array.isArray(j.wears)?j.wears:[]){if(!v?.id)continue;const w=cleanWear(v),o=wears.find(y=>y.id===w.id);if(o&&o.updatedAt>=w.updatedAt)continue;if(dels.has(w.id))w.updatedAt=Date.now();await tx(['wears','dels'],t=>{t('wears').put(w);t('dels').delete(w.id)});wn++}
     say(`戻しました。追加${add}点、更新${upd}点、着た日${wn}件。`+(miss?`見つからない写真が${miss}枚ありました。`:''));if(add+upd+wn)touch();
   }catch(x){say((full(x)?NOSPACE:'このファイルは読み込めませんでした。着物帳で作ったバックアップか確認してください。')+(add+upd?`（${add+upd}点までは戻しました）`:''))}
-  await reload();binfo();
+  await reload();if(await numbering())touch();binfo();
 };
 
 // ---- Googleとの同期（記録はスプレッドシート、写真はドライブ） ----
@@ -372,12 +382,13 @@ async function sync(){
     }
     for(const v of R.wears){const o=wears.find(w=>w.id===v.id);if(!newer(o,v))continue;const w=cleanWear(v);await tx(['wears','dels'],t=>{if(v.deleted){t('wears').delete(w.id);t('dels').put({id:w.id,at:w.updatedAt})}else{t('wears').put(w);t('dels').delete(w.id)}});n++}
     if(n)await reload();
+    ls.set('lastno',String(Math.max(lastNo(),...R.items.map(v=>+v.no||0))));await numbering();
     // 送る
     let out=[],k=0;const mine=items.filter(x=>{const r=ri.get(x.id);return !r||x.updatedAt>+r.updatedAt||x.photos.some(p=>!have.has(p))});
     const flush=async()=>{if(out.length)await remote('push',{items:out});out=[]};
     for(const {id} of mine){
       const x=get(id);if(!x)continue;let sent=0;status(`送っています… ${++k}/${mine.length}点`);
-      for(const p of x.photos)if(!have.has(p)){const b=await read('full',p);if(!b)continue;await remote('putPhoto',{id:p,name:x.name,data:await toB64(b)});have.add(p);sent++}
+      for(const p of x.photos)if(!have.has(p)){const b=await read('full',p);if(!b)continue;await remote('putPhoto',{id:p,name:`${noText(x)}_${label(x)}`,data:await toB64(b)});have.add(p);sent++}
       const r=ri.get(id);if(sent||!r||x.updatedAt>+r.updatedAt)out.push(x);if(out.length>=10)await flush();
     }
     await flush();
@@ -386,7 +397,7 @@ async function sync(){
     if(di.length)await remote('push',{items:di});
     for(let i=0,l=[...uw,...dw];i<l.length;i+=50)await remote('push',{wears:l.slice(i,i+50)});
     ls.set('synced',String(Date.now()));if(edits===start)ls.del('dirty');else rerun=true;
-    idle();if(miss)status(`同期しましたが、ドライブに見つからない写真が${miss}枚ありました。`,true);remind();
+    idle();if(miss)status(`同期しましたが、ドライブに見つからない写真が${miss}枚ありました。`,true);else if(!(R.version>=2))status('保存済み。管理番号もシートに残すには、中継プログラムを新しくしてください。',true);remind();
   }catch(e){try{await reload()}catch{}status(why(e),true)}
   syncing=false;if($('cfg').open)binfo();if(rerun)queueSync();
 }
@@ -409,7 +420,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(ls.get('
   const ios=/iPhone|iPad/.test(navigator.userAgent);$('install').hidden=!(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches);
   navigator.serviceWorker?.register('sw.js').catch(()=>{});
   const s=ls.get('sort');if(s)$('sort').value=s;if(!$('sort').value)$('sort').value='new';
-  try{await reload()}catch{$('count').textContent='開けませんでした';$('msg').textContent='この端末に保存できません。プライベートブラウズを解除して、開き直してください。';return}
+  try{await reload();if(await numbering())touch()}catch{$('count').textContent='開けませんでした';$('msg').textContent='この端末に保存できません。プライベートブラウズを解除して、開き直してください。';return}
   idle();queueSync(500);
   let d=null;try{d=JSON.parse(ls.get('draft'))}catch{}
   if(d?.id&&[d.photos,d.tags,d.seasons,d.added,d.removed].every(Array.isArray)&&d.size&&Object.hasOwn(CATS,d.cat)){openForm(d,true);$('ferr').textContent='前回の書きかけを開きました。'}

@@ -1,5 +1,5 @@
 // 通信できないときも開けるようにする。写真や記録はここを通さない。
-const C='kimono-v3',F=['./','app.js','manifest.webmanifest','icon-180.png','icon-192.png'];
+const C='kimono-v4',F=['./','app.js','manifest.webmanifest','icon-180.png','icon-192.png'];
 addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>skipWaiting())));
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('kimono-')&&n!==C).map(n=>caches.delete(n)))).then(()=>clients.claim())));
 addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
