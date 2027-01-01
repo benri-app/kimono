@@ -49,11 +49,13 @@ async function reload(){
 const noText=x=>x.no?'No.'+String(x.no).padStart(4,'0'):'番号なし';
 const label=x=>x.name||`${x.kind} ${noText(x)}`;
 const lastNo=()=>Math.max(+ls.get('lastno')||0,...items.map(x=>x.no));
-async function numbering(){
+// 番号が付いただけでは更新時刻を変えない（変えると、まだ受け取っていない新しい内容に勝ってしまう）。
+// 番号が重なったときは first に入っている品（シートにある品）を優先する。
+async function numbering(first=new Set){
   let max=lastNo();const used=new Set,todo=[];
-  for(const x of [...items].sort((a,b)=>a.createdAt-b.createdAt||(a.id<b.id?-1:1)))x.no&&!used.has(x.no)?used.add(x.no):todo.push(x);
-  for(const x of todo){const no=++max;await tx(['items'],t=>t('items').put({...x,no,updatedAt:Date.now()}))}
-  ls.set('lastno',String(max));if(todo.length)await reload();return todo.length;
+  for(const x of [...items].sort((a,b)=>first.has(b.id)-first.has(a.id)||a.createdAt-b.createdAt||(a.id<b.id?-1:1)))x.no&&!used.has(x.no)?used.add(x.no):todo.push(x);
+  for(const x of todo){const no=++max;await tx(['items'],t=>t('items').put({...x,no}))}
+  ls.set('lastno',String(max));if(todo.length)await reload();
 }
 const last=x=>wornBy.get(x.id)?.[0]?.date||'';
 let edits=0;const touch=()=>{edits++;ls.set('dirty',ls.get('dirty')||String(Date.now()));queueSync()};
@@ -324,11 +326,11 @@ $('imp').onchange=async e=>{
     const g=await readZip(f),j=JSON.parse(new TextDecoder().decode(await g('data.json')));if(j.app!=='kimono-cho'||j.version!==1||!Array.isArray(j.items))throw new Error('zip');
     for(const v of j.items){if(!v?.id)continue;const x=cleanItem(v),o=get(x.id);if(o&&o.updatedAt>=x.updatedAt)continue;const ph=[];
       for(const id of x.photos){const a=await g(`photos/${id}.jpg`),b=await g(`thumbs/${id}.jpg`);if(a&&b)ph.push([id,a,b]);else miss++}
-      x.photos=ph.map(p=>p[0]);if(dels.has(x.id))x.updatedAt=Date.now();await tx(['items','full','thumb','dels'],t=>{t('dels').delete(x.id);for(const [id,a,b] of ph){t('full').put(a,id);t('thumb').put(b,id)}t('items').put(x)});o?upd++:add++;say(`読み込んでいます… ${add+upd}点`)}
+      if(dels.has(x.id))x.updatedAt=Date.now();await tx(['items','full','thumb','dels'],t=>{t('dels').delete(x.id);for(const [id,a,b] of ph){t('full').put(a,id);t('thumb').put(b,id)}t('items').put(x)});o?upd++:add++;say(`読み込んでいます… ${add+upd}点`)}
     for(const v of Array.isArray(j.wears)?j.wears:[]){if(!v?.id)continue;const w=cleanWear(v),o=wears.find(y=>y.id===w.id);if(o&&o.updatedAt>=w.updatedAt)continue;if(dels.has(w.id))w.updatedAt=Date.now();await tx(['wears','dels'],t=>{t('wears').put(w);t('dels').delete(w.id)});wn++}
     say(`戻しました。追加${add}点、更新${upd}点、着た日${wn}件。`+(miss?`見つからない写真が${miss}枚ありました。`:''));if(add+upd+wn)touch();
   }catch(x){say((full(x)?NOSPACE:'このファイルは読み込めませんでした。着物帳で作ったバックアップか確認してください。')+(add+upd?`（${add+upd}点までは戻しました）`:''))}
-  await reload();if(await numbering())touch();binfo();
+  await reload();await numbering();binfo();
 };
 
 // ---- Googleとの同期（記録はスプレッドシート、写真はドライブ） ----
@@ -360,29 +362,43 @@ const fromB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
 const queueSync=(ms=1500)=>{if(!linked())return;clearTimeout(timer);timer=setTimeout(sync,ms)};
 async function sync(){
   if(!linked())return;if(syncing){rerun=true;return}if(draft){queueSync(5000);return}
-  syncing=true;rerun=false;status('Googleと同期しています…');const start=edits;let miss=0,n=0;
+  syncing=true;rerun=false;status('Googleと同期しています…');const start=edits,tried=new Set;let miss=0,n=0;
   try{
     const R=await remote('pull'),have=new Set(R.photos),ri=new Map(R.items.map(v=>[v.id,v])),rw=new Map(R.wears.map(v=>[v.id,v]));
+    const fetchPhoto=async id=>{
+      tried.add(id);
+      try{if(!have.has(id))throw{code:'nophoto'};const a=fromB64((await remote('getPhoto',{id})).data),img=await loadImg(new Blob([a],{type:'image/jpeg'})),b=await shrink(img,640,.82);URL.revokeObjectURL(img.src);return[id,a,b]}
+      catch(e){if(e?.code!=='nophoto'&&e?.code!=='decode')throw e;miss++;return null}
+    };
     // 受け取る
     const newer=(o,v)=>{const d=dels.get(v.id);return !(o&&o.updatedAt>=v.updatedAt)&&!(d&&d.at>=v.updatedAt)};
     const inn=R.items.filter(v=>newer(get(v.id),v));
     for(const v of inn){
       const x=cleanItem(v),o=get(x.id);if(draft?.id===x.id)continue;
       if(v.deleted){await tx(['items','dels'],t=>{t('items').delete(x.id);t('dels').put({id:x.id,at:x.updatedAt})});if(o)await drop(o.photos);n++;continue}
-      const got=[],keep=[];
-      for(const id of x.photos){
-        if(await read('thumb',id)){keep.push(id);continue}
-        try{if(!have.has(id))throw{code:'nophoto'};const a=fromB64((await remote('getPhoto',{id})).data),img=await loadImg(new Blob([a],{type:'image/jpeg'})),b=await shrink(img,640,.82);URL.revokeObjectURL(img.src);got.push([id,a,b]);keep.push(id)}
-        catch(e){if(e?.code!=='nophoto'&&e?.code!=='decode')throw e;miss++}
-      }
-      x.photos=keep;const c=get(x.id);if(draft?.id===x.id||!newer(c,x))continue;
+      const got=[];
+      for(const id of x.photos)if(!await read('thumb',id)){const p=await fetchPhoto(id);if(p)got.push(p)}
+      // 読めなかった写真も記録からは外さない（外すと、次の保存でドライブの写真まで消える）
+      if(!x.no&&o)x.no=o.no;const c=get(x.id);if(draft?.id===x.id||!newer(c,x))continue;
       await tx(['items','full','thumb','dels'],t=>{for(const [id,a,b] of got){t('full').put(a,id);t('thumb').put(b,id)}t('items').put(x);t('dels').delete(x.id)});
-      if(o)await drop(o.photos.filter(i=>!keep.includes(i)));
+      if(o)await drop(o.photos.filter(i=>!x.photos.includes(i)));
       n++;status(`受け取っています… ${n}/${inn.length}点`);if(n%5===0)await reload();
     }
     for(const v of R.wears){const o=wears.find(w=>w.id===v.id);if(!newer(o,v))continue;const w=cleanWear(v);await tx(['wears','dels'],t=>{if(v.deleted){t('wears').delete(w.id);t('dels').put({id:w.id,at:w.updatedAt})}else{t('wears').put(w);t('dels').delete(w.id)}});n++}
+    // 前に受け取れなかった写真を取り直す
+    const local=new Set(await tx(['thumb'],t=>t('thumb').getAllKeys(),'readonly'));
+    for(const x of items)for(const id of x.photos)if(!local.has(id)&&!tried.has(id)&&have.has(id)){const p=await fetchPhoto(id);if(p){await tx(['full','thumb'],t=>{t('full').put(p[1],id);t('thumb').put(p[2],id)});n++}}
     if(n)await reload();
-    ls.set('lastno',String(Math.max(lastNo(),...R.items.map(v=>+v.no||0))));await numbering();
+    // 管理番号はシートを正とし、シートと違う品だけ書き戻す
+    if(R.version>=2){
+      const fix=items.filter(x=>{const r=ri.get(x.id);return r&&!r.deleted&&+r.no>0&&+r.no!==x.no});
+      for(const x of fix)await tx(['items'],t=>t('items').put({...x,no:+ri.get(x.id).no}));if(fix.length)await reload();
+    }
+    ls.set('lastno',String(Math.max(lastNo(),...R.items.map(v=>+v.no||0))));await numbering(new Set(ri.keys()));
+    if(R.version>=2){
+      const back=items.filter(x=>{const r=ri.get(x.id);return r&&!r.deleted&&+r.no!==x.no&&x.updatedAt<=+r.updatedAt});
+      for(const x of back)await tx(['items'],t=>t('items').put({...x,updatedAt:Math.max(Date.now(),+ri.get(x.id).updatedAt+1)}));if(back.length)await reload();
+    }
     // 送る
     let out=[],k=0;const mine=items.filter(x=>{const r=ri.get(x.id);return !r||x.updatedAt>+r.updatedAt||x.photos.some(p=>!have.has(p))});
     const flush=async()=>{if(out.length)await remote('push',{items:out});out=[]};
@@ -420,7 +436,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(ls.get('
   const ios=/iPhone|iPad/.test(navigator.userAgent);$('install').hidden=!(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches);
   navigator.serviceWorker?.register('sw.js').catch(()=>{});
   const s=ls.get('sort');if(s)$('sort').value=s;if(!$('sort').value)$('sort').value='new';
-  try{await reload();if(await numbering())touch()}catch{$('count').textContent='開けませんでした';$('msg').textContent='この端末に保存できません。プライベートブラウズを解除して、開き直してください。';return}
+  try{await reload();await numbering()}catch{$('count').textContent='開けませんでした';$('msg').textContent='この端末に保存できません。プライベートブラウズを解除して、開き直してください。';return}
   idle();queueSync(500);
   let d=null;try{d=JSON.parse(ls.get('draft'))}catch{}
   if(d?.id&&[d.photos,d.tags,d.seasons,d.added,d.removed].every(Array.isArray)&&d.size&&Object.hasOwn(CATS,d.cat)){openForm(d,true);$('ferr').textContent='前回の書きかけを開きました。'}
